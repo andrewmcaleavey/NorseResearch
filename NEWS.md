@@ -1,3 +1,9 @@
+# NorseResearch 0.2.2
+
+* Relax the reverse-scoring audit's confidence interval to 90% for correlations
+  with fewer than 150 complete pairs, and warn when this supplies directional
+  evidence that the requested confidence level would not.
+
 # NorseResearch 0.2.1
 
 ## Reverse-scoring audit

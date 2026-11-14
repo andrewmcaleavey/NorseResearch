@@ -66,7 +66,8 @@ directional evidence. An integer of at least 4; default 30.}
 evidence; default 0.15. Must be greater than 0 and less than 1.}
 
 \item{conf_level}{Confidence level for approximate Fisher-z correlation
-intervals; default 0.95. Must be greater than 0 and less than 1.}
+intervals; default 0.95. Must be greater than 0 and less than 1. For fewer
+than 150 complete pairs, the effective level is at most 0.90.}
 
 \item{min_items}{Minimum number of observed items needed to calculate a
 scale or item-rest mean; default 1. For item-rest means this means one
@@ -105,7 +106,8 @@ scale type, primary and sensitivity decisions, and final classification.}
 \item{correlations}{One row per diagnostic comparison, hypothesis, and
 special-value treatment. Includes group, scale, comparison type, item or
 anchor labels, whether it decides direction, complete-pair count \code{n},
-\code{r}, \code{lower}, \code{upper}, and evidence (\code{positive}, \code{negative}, or \code{weak}).
+\code{r}, \code{lower}, \code{upper}, effective \code{confidence_level}, \code{relaxed_evidence},
+and evidence (\code{positive}, \code{negative}, or \code{weak}).
 Constant or insufficient data yield missing correlations or intervals.}
 \item{counts}{Per-group, per-item counts before patient selection and in
 the selected analysis sample: ordinary responses, -98, -99, and \code{NA}.}
@@ -150,7 +152,9 @@ If any included scale is unresolved, or none can be assessed, the default
 returns \code{NA_character_} with a warning to request verbose details. Established
 mixed coding takes precedence over unresolved evidence. An unassessable
 export group prevents an otherwise uniform dataset verdict. Verbose output
-records these limitations without warning. Weak evidence is not called mixed.
+records unresolved limitations without warning, but still warns when the
+small-sample relaxation supplies deciding evidence. Weak evidence is not
+called mixed.
 
 Two hypotheses are evaluated: \code{RAW_AGREEMENT} reverses ordinary responses
 on positive items with \code{8 - x}; \code{ALREADY_HIGHER_IS_WORSE} leaves ordinary
@@ -181,6 +185,10 @@ required. Conflicting evidence returns \code{INCONSISTENT}; weak or unavailable
 evidence returns \code{UNCERTAIN}. If the primary decision is resolved but changes
 when -98 is included, the final decision is \code{SENSITIVE_TO_NO_PROBLEM_CODES}.
 Sensitivity evidence never upgrades an unresolved primary decision.
+For fewer than 150 complete pairs, intervals use the lower of \code{conf_level}
+and 0.90. A warning identifies when this relaxation produces deciding
+evidence that the requested confidence level would not. Such evidence is
+less certain and should be interpreted cautiously.
 
 Fisher-z intervals assume independent observations and are approximate,
 particularly for ordinal, restricted-range responses. They are diagnostic

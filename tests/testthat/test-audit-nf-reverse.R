@@ -121,6 +121,38 @@ test_that("default threshold detects modest but precise directional correlations
   expect_equal(stricter$classifications$classification, "UNCERTAIN")
 })
 
+test_that("small complete-pair counts use a relaxed confidence interval", {
+  set.seed(42)
+  x <- rep(1:7, length.out = 150)
+  for (i in seq_len(19)) y <- sample(x)
+  dat <- data.frame(negative = x, positive = y)
+  metadata <- data.frame(item = c("negative", "positive"),
+                         reverse = c("", "R"), scale_e = "Mixed")
+  audit <- function(data, ...) audit_nf_reverse(
+    data, metadata, anchor_scales = character(), positive_scale_anchors = list(),
+    verbose = TRUE, ...
+  )
+
+  small <- dat
+  small$positive[150] <- NA
+  expect_warning(result <- audit(small), "relaxed confidence interval")
+  comparison <- subset(result$correlations, deciding & !include_98 &
+                         hypothesis == "ALREADY_HIGHER_IS_WORSE")
+  expect_equal(comparison$n, 149)
+  expect_equal(comparison$confidence_level, 0.90)
+  expect_true(comparison$relaxed_evidence)
+  expect_equal(result$status, "consistent")
+
+  expect_no_warning(boundary <- audit(dat))
+  expect_equal(boundary$status, NA_character_)
+  expect_true(all(boundary$correlations$confidence_level == 0.95))
+  expect_no_warning(explicit <- audit(small, conf_level = 0.90))
+  expect_equal(explicit$status, "consistent")
+  expect_false(any(explicit$correlations$relaxed_evidence))
+  expect_no_warning(low_n <- audit(small[1:20, ]))
+  expect_equal(low_n$status, NA_character_)
+})
+
 test_that("partial reversal and conflicting items remain visible", {
   f <- audit_fixture()
   f$dat$support <- 8 - f$dat$support

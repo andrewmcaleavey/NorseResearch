@@ -39,7 +39,8 @@
 #' @param min_abs_r Minimum absolute Pearson correlation providing directional
 #'   evidence; default 0.15. Must be greater than 0 and less than 1.
 #' @param conf_level Confidence level for approximate Fisher-z correlation
-#'   intervals; default 0.95. Must be greater than 0 and less than 1.
+#'   intervals; default 0.95. Must be greater than 0 and less than 1. For fewer
+#'   than 150 complete pairs, the effective level is at most 0.90.
 #' @param min_items Minimum number of observed items needed to calculate a
 #'   scale or item-rest mean; default 1. For item-rest means this means one
 #'   observed item other than the target item.
@@ -75,7 +76,9 @@
 #' returns `NA_character_` with a warning to request verbose details. Established
 #' mixed coding takes precedence over unresolved evidence. An unassessable
 #' export group prevents an otherwise uniform dataset verdict. Verbose output
-#' records these limitations without warning. Weak evidence is not called mixed.
+#' records unresolved limitations without warning, but still warns when the
+#' small-sample relaxation supplies deciding evidence. Weak evidence is not
+#' called mixed.
 #'
 #' Two hypotheses are evaluated: `RAW_AGREEMENT` reverses ordinary responses
 #' on positive items with `8 - x`; `ALREADY_HIGHER_IS_WORSE` leaves ordinary
@@ -106,6 +109,10 @@
 #' evidence returns `UNCERTAIN`. If the primary decision is resolved but changes
 #' when -98 is included, the final decision is `SENSITIVE_TO_NO_PROBLEM_CODES`.
 #' Sensitivity evidence never upgrades an unresolved primary decision.
+#' For fewer than 150 complete pairs, intervals use the lower of `conf_level`
+#' and 0.90. A warning identifies when this relaxation produces deciding
+#' evidence that the requested confidence level would not. Such evidence is
+#' less certain and should be interpreted cautiously.
 #'
 #' Fisher-z intervals assume independent observations and are approximate,
 #' particularly for ordinal, restricted-range responses. They are diagnostic
@@ -149,7 +156,8 @@
 #'   \item{correlations}{One row per diagnostic comparison, hypothesis, and
 #'     special-value treatment. Includes group, scale, comparison type, item or
 #'     anchor labels, whether it decides direction, complete-pair count `n`,
-#'     `r`, `lower`, `upper`, and evidence (`positive`, `negative`, or `weak`).
+#'     `r`, `lower`, `upper`, effective `confidence_level`, `relaxed_evidence`,
+#'     and evidence (`positive`, `negative`, or `weak`).
 #'     Constant or insufficient data yield missing correlations or intervals.}
 #'   \item{counts}{Per-group, per-item counts before patient selection and in
 #'     the selected analysis sample: ordinary responses, -98, -99, and `NA`.}
@@ -333,10 +341,11 @@ audit_nf_reverse <- function(dat, metadata = NF3.1_items, item_map = NULL,
     ok <- is.finite(x) & is.finite(y)
     n <- sum(ok)
     r <- lower <- upper <- NA_real_
+    effective_level <- if (n < 150L) min(conf_level, 0.90) else conf_level
     if (n >= 3L && stats::sd(x[ok]) > 0 && stats::sd(y[ok]) > 0) {
       r <- max(-1, min(1, stats::cor(x[ok], y[ok])))
       if (n > 3L) {
-        delta <- stats::qnorm((1 + conf_level) / 2) / sqrt(n - 3)
+        delta <- stats::qnorm((1 + effective_level) / 2) / sqrt(n - 3)
         lower <- tanh(atanh(r) - delta)
         upper <- tanh(atanh(r) + delta)
       }
@@ -346,7 +355,14 @@ audit_nf_reverse <- function(dat, metadata = NF3.1_items, item_map = NULL,
       if (lower > 0) evidence <- "positive"
       if (upper < 0) evidence <- "negative"
     }
-    data.frame(n = n, r = r, lower = lower, upper = upper, evidence = evidence)
+    relaxed_evidence <- FALSE
+    if (evidence != "weak" && effective_level < conf_level) {
+      requested_delta <- stats::qnorm((1 + conf_level) / 2) / sqrt(n - 3)
+      relaxed_evidence <- abs(atanh(r)) <= requested_delta
+    }
+    data.frame(n = n, r = r, lower = lower, upper = upper,
+               confidence_level = effective_level,
+               relaxed_evidence = relaxed_evidence, evidence = evidence)
   }
   hypotheses <- c("RAW_AGREEMENT", "ALREADY_HIGHER_IS_WORSE")
   decide <- function(z) {
@@ -421,7 +437,8 @@ audit_nf_reverse <- function(dat, metadata = NF3.1_items, item_map = NULL,
       group = integer(), scale = character(), hypothesis = character(),
       include_98 = logical(), type = character(), left = character(), right = character(),
       deciding = logical(), n = integer(), r = double(), lower = double(),
-      upper = double(), evidence = character())
+      upper = double(), confidence_level = double(), relaxed_evidence = logical(),
+      evidence = character())
     correlations <- append_row(correlations, z)
     resolved <- character()
     for (s in scales) {
@@ -559,10 +576,7 @@ audit_nf_reverse <- function(dat, metadata = NF3.1_items, item_map = NULL,
             "; required |r| >= ", min_abs_r, "."
           )
         } else if (!any(usable$evidence %in% c("positive", "negative"))) {
-          reason <- paste0(
-            round(conf_level * 100),
-            "% correlation intervals included zero."
-          )
+          reason <- "The applicable correlation intervals included zero."
         } else {
           reason <- "The deciding correlations did not support one coding convention."
         }
@@ -575,6 +589,12 @@ audit_nf_reverse <- function(dat, metadata = NF3.1_items, item_map = NULL,
     issue = character(), stringsAsFactors = FALSE
   )
 
+  if (any(correlation_table$deciding & correlation_table$relaxed_evidence)) {
+    warning(paste0("Some deciding correlations have fewer than 150 complete pairs; ",
+                   "the relaxed confidence interval supplies directional evidence ",
+                   "that the requested confidence level would not. Interpret with caution."),
+            call. = FALSE)
+  }
   if (!verbose) {
     if (is.na(status)) {
       labels <- vapply(seq_len(nrow(issues)), function(i) {

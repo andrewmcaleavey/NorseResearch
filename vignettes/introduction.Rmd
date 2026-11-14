@@ -375,7 +375,9 @@ and Sad Affect. Other entirely positive scales require justified relationships
 in `positive_scale_anchors`; otherwise their items are `"not assessed"`.
 Absent scales do not vote, and insufficient evidence in an included scale
 prevents a uniform verdict. Thresholds are diagnostic defaults, not validated
-NF cutoffs. See `?audit_nf_reverse` for the full decision rules.
+NF cutoffs. For fewer than 150 complete pairs, correlation intervals use at
+most 90% confidence; the audit warns when this relaxation supplies directional
+evidence. See `?audit_nf_reverse` for the full decision rules.
 
 Scale and item-rest means use one available item by default, which accommodates
 sparse and trigger-driven NF rows without imputing responses. Set `min_items`
