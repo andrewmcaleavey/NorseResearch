@@ -14,6 +14,25 @@ run_audit_fixture <- function(dat = NULL, metadata = NULL, verbose = TRUE, ...) 
                    positive_scale_anchors = list("Social Support" = "Worry"), verbose = verbose, ...)
 }
 
+test_that("NF2 medication items are excluded from the audit", {
+  f <- audit_fixture()
+  medication <- nf2.1.item.descriptions[
+    nf2.1.item.descriptions$scale_e == "Medication", c("item", "reverse", "scale_e")]
+  medication$reverse <- ifelse(medication$reverse, "R", "")
+  metadata <- rbind(f$metadata, medication)
+  baseline <- run_audit_fixture(f$dat)
+  dat <- transform(f$dat, Q82 = pos, medication_concern = neg)
+  a <- run_audit_fixture(dat, metadata, item_map = c(Q83 = "medication_concern"))
+  expect_identical(a$status, baseline$status)
+  expect_false(any(c("Q82", "Q83") %in% a$items$item))
+  expect_false("Medication" %in% a$correlations$scale)
+  expect_true(all(c("Q82", "medication_concern") %in% a$unmapped_columns))
+  dat$Q82 <- "invalid"
+  dat$medication_concern <- 100
+  expect_identical(run_audit_fixture(dat, metadata,
+    item_map = c(Q83 = "medication_concern"))$status, baseline$status)
+})
+
 test_that("raw and already reversed exports yield the expected actions", {
   f <- audit_fixture()
   original <- f$dat

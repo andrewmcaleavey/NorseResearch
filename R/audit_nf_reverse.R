@@ -68,6 +68,8 @@
 #' The verdict describes the available diagnostic evidence, not verification of
 #' every exported item. Items outside the assessment are marked `"not assessed"`
 #' in the verbose output. Unknown export columns are not assessed either.
+#' The Medication scale is excluded from the audit; its columns are treated
+#' as unmapped and their values do not affect validation or the verdict.
 #'
 #' If any included scale is unresolved, or none can be assessed, the default
 #' returns `NA_character_` with a warning to request verbose details. Established
@@ -236,6 +238,8 @@ audit_nf_reverse <- function(dat, metadata = NF3.1_items, item_map = NULL,
       fail("item_map must be a named character vector of known metadata IDs.")
     m$column[match(names(item_map), m$item)] <- unname(item_map)
   }
+  # Medication items do not provide evidence about the export's coding.
+  m <- m[m$scale_e != "Medication", , drop = FALSE]
   if (anyDuplicated(m$column)) fail("Item-to-column mappings must be one-to-one.")
   m$present <- m$column %in% names(dat)
   if (!any(m$present)) fail("No metadata items match exported columns; check item_map.")

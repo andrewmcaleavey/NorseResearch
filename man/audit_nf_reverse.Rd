@@ -143,6 +143,8 @@ all-missing/sentinel-only scales and unconfigured positive scales do not vote.
 The verdict describes the available diagnostic evidence, not verification of
 every exported item. Items outside the assessment are marked \code{"not assessed"}
 in the verbose output. Unknown export columns are not assessed either.
+The Medication scale is excluded from the audit; its columns are treated
+as unmapped and their values do not affect validation or the verdict.
 
 If any included scale is unresolved, or none can be assessed, the default
 returns \code{NA_character_} with a warning to request verbose details. Established
