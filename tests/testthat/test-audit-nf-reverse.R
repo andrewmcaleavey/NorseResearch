@@ -153,6 +153,37 @@ test_that("small complete-pair counts use a relaxed confidence interval", {
   expect_equal(low_n$status, NA_character_)
 })
 
+test_that("fewer than 100 complete pairs do not require an interval", {
+  set.seed(32)
+  x <- rep(1:7, length.out = 100)
+  for (i in seq_len(134)) y <- sample(x)
+  dat <- data.frame(negative = x, positive = y)
+  metadata <- data.frame(item = c("negative", "positive"),
+                         reverse = c("", "R"), scale_e = "Mixed")
+  audit <- function(data, ...) audit_nf_reverse(
+    data, metadata, anchor_scales = character(), positive_scale_anchors = list(),
+    verbose = TRUE, ...
+  )
+
+  dat$positive[100] <- NA
+  expect_warning(small <- audit(dat), "relaxed confidence interval rule")
+  comparison <- subset(small$correlations, deciding & !include_98 &
+                         hypothesis == "ALREADY_HIGHER_IS_WORSE")
+  expect_equal(comparison$n, 99)
+  expect_true(all(is.na(comparison[c("lower", "upper", "confidence_level")])))
+  expect_true(comparison$relaxed_evidence)
+  expect_identical(small$status, "consistent")
+
+  dat$positive[100] <- y[100]
+  expect_no_warning(boundary <- audit(dat))
+  expect_true(all(boundary$correlations$confidence_level == 0.90))
+  expect_identical(boundary$status, NA_character_)
+  expect_no_warning(too_few <- audit(dat[1:99, ], min_n = 100))
+  expect_identical(too_few$status, NA_character_)
+  expect_no_warning(too_weak <- audit(dat[1:99, ], min_abs_r = 0.20))
+  expect_identical(too_weak$status, NA_character_)
+})
+
 test_that("partial reversal and conflicting items remain visible", {
   f <- audit_fixture()
   f$dat$support <- 8 - f$dat$support

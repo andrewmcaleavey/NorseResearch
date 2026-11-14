@@ -67,7 +67,8 @@ evidence; default 0.15. Must be greater than 0 and less than 1.}
 
 \item{conf_level}{Confidence level for approximate Fisher-z correlation
 intervals; default 0.95. Must be greater than 0 and less than 1. For fewer
-than 150 complete pairs, the effective level is at most 0.90.}
+100--149 complete pairs, the effective level is at most 0.90. Below 100,
+no interval is calculated or required.}
 
 \item{min_items}{Minimum number of observed items needed to calculate a
 scale or item-rest mean; default 1. For item-rest means this means one
@@ -108,6 +109,7 @@ special-value treatment. Includes group, scale, comparison type, item or
 anchor labels, whether it decides direction, complete-pair count \code{n},
 \code{r}, \code{lower}, \code{upper}, effective \code{confidence_level}, \code{relaxed_evidence},
 and evidence (\code{positive}, \code{negative}, or \code{weak}).
+The interval and confidence level are missing for fewer than 100 pairs.
 Constant or insufficient data yield missing correlations or intervals.}
 \item{counts}{Per-group, per-item counts before patient selection and in
 the selected analysis sample: ordinary responses, -98, -99, and \code{NA}.}
@@ -178,15 +180,16 @@ symptom anchors. Internal correlations cannot identify the direction of an
 entirely positive scale. Single-item scales can be checked against anchors.
 
 A correlation provides directional evidence only if its pair count is at
-least \code{min_n}, its magnitude is at least \code{min_abs_r}, and its interval excludes
-zero. A candidate is supported when there is at least one positive piece of
+least \code{min_n}, its magnitude is at least \code{min_abs_r}, and, for 100 or more
+pairs, its interval excludes zero. A candidate is supported when there is at least one positive piece of
 deciding evidence and no negative piece. Exactly one supported candidate is
 required. Conflicting evidence returns \code{INCONSISTENT}; weak or unavailable
 evidence returns \code{UNCERTAIN}. If the primary decision is resolved but changes
 when -98 is included, the final decision is \code{SENSITIVE_TO_NO_PROBLEM_CODES}.
 Sensitivity evidence never upgrades an unresolved primary decision.
-For fewer than 150 complete pairs, intervals use the lower of \code{conf_level}
-and 0.90. A warning identifies when this relaxation produces deciding
+For 100--149 complete pairs, intervals use the lower of \code{conf_level} and
+0.90. Below 100 pairs, no interval is calculated or required. A warning
+identifies when these relaxations produce deciding
 evidence that the requested confidence level would not. Such evidence is
 less certain and should be interpreted cautiously.
 
