@@ -87,6 +87,12 @@ repeated observations, pass `patient_id` and
 `order_by` to `audit_nf_reverse()`; use `verbose = TRUE` only when the simple
 verdict needs investigation.
 
+For an unclear or mixed verdict, inspect the deciding comparisons and item
+conflicts with `audit_nf_reverse(items, verbose = TRUE)$problematic_correlations`.
+The `pd` column gives an approximate posterior probability for each observed
+correlation's direction; `?audit_nf_reverse` describes its prior and limitations.
+The `issues` table also explains cases where no comparison was available.
+
 ## Key functions by task
 
 The [Introduction vignette](vignettes/introduction.Rmd) walks through a full

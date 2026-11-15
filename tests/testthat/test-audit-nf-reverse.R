@@ -77,6 +77,9 @@ test_that("special-value sensitivity cannot supply primary evidence", {
   expect_equal(mixed$primary, "RAW_AGREEMENT")
   expect_equal(mixed$classification, "SENSITIVE_TO_NO_PROBLEM_CODES")
   expect_equal(a$transformations$action[a$transformations$item == "pos"], "UNRESOLVED")
+  relevant <- subset(a$problematic_correlations, scale == "Mixed")
+  expect_setequal(unique(relevant$include_98), c(FALSE, TRUE))
+  expect_true(all(relevant$deciding))
   f$dat[,] <- -98
   b <- run_audit_fixture(f$dat)
   expect_true(all(b$classifications$classification[c(1, 3)] == "UNCERTAIN"))
@@ -385,6 +388,64 @@ test_that("NA warnings explain the specific audit limitation", {
   mixed_issue <- subset(details$issues, scale == "Mixed")
   expect_equal(mixed_issue$classification, "UNCERTAIN")
   expect_match(mixed_issue$issue, "no variation")
+})
+
+test_that("problematic correlations identify evidence behind unclear decisions", {
+  f <- audit_fixture()
+  small <- run_audit_fixture(f$dat[1:7, ])$problematic_correlations
+  expect_true(nrow(small) > 0)
+  expect_true(all(small$deciding))
+  expect_true(all(small$reason == "Too few complete pairs"))
+  expect_true(all(c("left", "right", "n", "r", "hypothesis", "classification") %in% names(small)))
+
+  constant <- run_audit_fixture(transform(f$dat, pos = 4))$problematic_correlations
+  expect_true(any(constant$scale == "Mixed" &
+                    constant$reason == "Correlation unavailable (no variation)"))
+  expect_equal(nrow(run_audit_fixture()$problematic_correlations), 0)
+
+  metadata <- rbind(f$metadata, data.frame(item = "pos2", reverse = "R", scale_e = "Mixed"))
+  conflict <- run_audit_fixture(transform(f$dat, pos2 = 8 - pos), metadata)$problematic_correlations
+  expect_true(any(conflict$classification == "INCONSISTENT" & conflict$deciding))
+  expect_setequal(unique(conflict$hypothesis), c("RAW_AGREEMENT", "ALREADY_HIGHER_IS_WORSE"))
+
+  negative_metadata <- rbind(f$metadata, data.frame(item = "worry2", reverse = "", scale_e = "Worry"))
+  negative <- run_audit_fixture(transform(f$dat, worry2 = 8 - worry), negative_metadata)$problematic_correlations
+  expect_true(any(negative$scale == "Worry" & negative$evidence == "negative"))
+})
+
+test_that("correlation pd uses the stated posterior and is available for review", {
+  metadata <- data.frame(item = c("neg", "pos"), reverse = c("", "R"),
+                         scale_e = "Mixed")
+  dat <- data.frame(neg = rep(1:4, 10), pos = rep(c(1, 3, 2, 4), 10))
+  audit <- audit_nf_reverse(dat, metadata, anchor_scales = character(),
+                            positive_scale_anchors = list(), min_abs_r = 0.9,
+                            verbose = TRUE)
+  z <- subset(audit$problematic_correlations, type == "item_pair")
+  expect_equal(nrow(z), 2)
+  expected <- pnorm(abs(atanh(z$r)) * (z$n - 3) / sqrt(z$n - 2))
+  expect_equal(z$pd, expected)
+  expect_equal(z$pd[1], z$pd[2])
+  expect_true(all(z$pd > 0.5 & z$pd < 1))
+  expect_equal(z$pd, audit$correlations$pd[match(
+    paste(z$hypothesis, z$include_98),
+    paste(audit$correlations$hypothesis, audit$correlations$include_98))])
+
+  dat$pos <- rep(c(2, 4, 1, 3), 10)
+  zero <- audit_nf_reverse(dat, metadata, anchor_scales = character(),
+                           positive_scale_anchors = list(), verbose = TRUE)
+  expect_equal(subset(zero$correlations, type == "item_pair")$pd, rep(0.5, 4))
+  dat$pos <- dat$neg
+  perfect <- audit_nf_reverse(dat, metadata, anchor_scales = character(),
+                              positive_scale_anchors = list(), verbose = TRUE)
+  expect_true(all(is.na(perfect$correlations$pd)))
+  dat$pos <- rep(c(1, 3, 2, 4), 10)
+  few <- audit_nf_reverse(dat[1:3, ], metadata, anchor_scales = character(),
+                          positive_scale_anchors = list(), verbose = TRUE)
+  expect_true(all(is.na(few$correlations$pd)))
+  dat$pos <- 4
+  constant <- audit_nf_reverse(dat, metadata, anchor_scales = character(),
+                               positive_scale_anchors = list(), verbose = TRUE)
+  expect_true(all(is.na(constant$correlations$pd)))
 })
 
 test_that("within-scale conflict produces a mixed dataset verdict", {

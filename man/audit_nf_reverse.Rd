@@ -93,6 +93,13 @@ establish a verdict. With \code{verbose = TRUE}, a list containing:
 prevents a dataset verdict. It distinguishes unavailable comparisons,
 too few complete pairs, constant responses, weak correlations,
 confidence intervals crossing zero, and dependence on -98 recoding.}
+\item{problematic_correlations}{Deciding comparisons for assessed scales
+with uncertain, conflicting, or -98-sensitive classifications, plus
+negative item-pair or item-rest evidence in otherwise resolved scales.
+Includes the correlation fields described below, the scale classification,
+and a \code{reason} for each row. Both hypotheses are shown; sensitivity rows
+are included when the classification depends on -98. A scale with no
+available comparisons has no rows here; consult \code{issues} as well.}
 \item{items}{Per-group, per-item results: scale, item and export column,
 positive wording, presence, proposed ordinary-response action,
 item-conflict flag, scale classification, and status (\code{"consistent"},
@@ -107,7 +114,8 @@ scale type, primary and sensitivity decisions, and final classification.}
 \item{correlations}{One row per diagnostic comparison, hypothesis, and
 special-value treatment. Includes group, scale, comparison type, item or
 anchor labels, whether it decides direction, complete-pair count \code{n},
-\code{r}, \code{lower}, \code{upper}, effective \code{confidence_level}, \code{relaxed_evidence},
+\code{r}, approximate probability of direction \code{pd} (from 0.5 to 1), \code{lower},
+\code{upper}, effective \code{confidence_level}, \code{relaxed_evidence},
 and evidence (\code{positive}, \code{negative}, or \code{weak}).
 The interval and confidence level are missing for fewer than 100 pairs.
 Constant or insufficient data yield missing correlations or intervals.}
@@ -202,6 +210,21 @@ cannot establish absolute direction without trusted anchors, distinguish all
 response-process effects from coding errors, or diagnose arbitrary row-level
 mixtures. Negative-only items are assumed to retain higher = worse coding.
 
+Each correlation also has an approximate probability of direction (\code{pd}):
+the posterior probability that its population correlation has the same sign
+as the observed correlation (0.5 when the observed correlation is zero).
+This uses an approximate normal likelihood for Fisher's transformed
+correlation, with standard error \code{1 / sqrt(n - 3)}, and a normal(0, 1)
+prior on the transformed population correlation. The prior is proper but
+is not uniform on the correlation scale. The approximation assumes
+independent, approximately bivariate-normal observations and can be poor
+for small samples, ordinal responses, and restricted ranges. \code{pd} is missing
+for fewer than four pairs, undefined correlations, or correlations at or
+numerically indistinguishable from -1 or 1, where the transformation fails.
+It is not the probability that the export coding is correct, and it does not
+change the audit's evidence thresholds or verdict. A high \code{pd} can accompany
+a correlation too small to be useful as directional evidence.
+
 The proposed transformation map refers only to ordinary 1--7 responses.
 Negative items are \code{KEEP} under the trusted-direction assumption. Positive
 items are \code{REVERSE} for raw agreement, \code{KEEP} for already reversed exports,
@@ -232,6 +255,7 @@ details <- audit_nf_reverse(
 )
 details$status
 details$items
+details$problematic_correlations
 # An untouched NF3.1 CSV can also be supplied explicitly:
 # metadata <- read.csv("NF3.1_items.csv", check.names = FALSE,
 #                      colClasses = "character")

@@ -125,6 +125,21 @@
 #' response-process effects from coding errors, or diagnose arbitrary row-level
 #' mixtures. Negative-only items are assumed to retain higher = worse coding.
 #'
+#' Each correlation also has an approximate probability of direction (`pd`):
+#' the posterior probability that its population correlation has the same sign
+#' as the observed correlation (0.5 when the observed correlation is zero).
+#' This uses an approximate normal likelihood for Fisher's transformed
+#' correlation, with standard error `1 / sqrt(n - 3)`, and a normal(0, 1)
+#' prior on the transformed population correlation. The prior is proper but
+#' is not uniform on the correlation scale. The approximation assumes
+#' independent, approximately bivariate-normal observations and can be poor
+#' for small samples, ordinal responses, and restricted ranges. `pd` is missing
+#' for fewer than four pairs, undefined correlations, or correlations at or
+#' numerically indistinguishable from -1 or 1, where the transformation fails.
+#' It is not the probability that the export coding is correct, and it does not
+#' change the audit's evidence thresholds or verdict. A high `pd` can accompany
+#' a correlation too small to be useful as directional evidence.
+#'
 #' The proposed transformation map refers only to ordinary 1--7 responses.
 #' Negative items are `KEEP` under the trusted-direction assumption. Positive
 #' items are `REVERSE` for raw agreement, `KEEP` for already reversed exports,
@@ -144,6 +159,13 @@
 #'     prevents a dataset verdict. It distinguishes unavailable comparisons,
 #'     too few complete pairs, constant responses, weak correlations,
 #'     confidence intervals crossing zero, and dependence on -98 recoding.}
+#'   \item{problematic_correlations}{Deciding comparisons for assessed scales
+#'     with uncertain, conflicting, or -98-sensitive classifications, plus
+#'     negative item-pair or item-rest evidence in otherwise resolved scales.
+#'     Includes the correlation fields described below, the scale classification,
+#'     and a `reason` for each row. Both hypotheses are shown; sensitivity rows
+#'     are included when the classification depends on -98. A scale with no
+#'     available comparisons has no rows here; consult `issues` as well.}
 #'   \item{items}{Per-group, per-item results: scale, item and export column,
 #'     positive wording, presence, proposed ordinary-response action,
 #'     item-conflict flag, scale classification, and status (`"consistent"`,
@@ -158,7 +180,8 @@
 #'   \item{correlations}{One row per diagnostic comparison, hypothesis, and
 #'     special-value treatment. Includes group, scale, comparison type, item or
 #'     anchor labels, whether it decides direction, complete-pair count `n`,
-#'     `r`, `lower`, `upper`, effective `confidence_level`, `relaxed_evidence`,
+#'     `r`, approximate probability of direction `pd` (from 0.5 to 1), `lower`,
+#'     `upper`, effective `confidence_level`, `relaxed_evidence`,
 #'     and evidence (`positive`, `negative`, or `weak`).
 #'     The interval and confidence level are missing for fewer than 100 pairs.
 #'     Constant or insufficient data yield missing correlations or intervals.}
@@ -195,6 +218,7 @@
 #' )
 #' details$status
 #' details$items
+#' details$problematic_correlations
 #' # An untouched NF3.1 CSV can also be supplied explicitly:
 #' # metadata <- read.csv("NF3.1_items.csv", check.names = FALSE,
 #' #                      colClasses = "character")
@@ -343,11 +367,17 @@ audit_nf_reverse <- function(dat, metadata = NF3.1_items, item_map = NULL,
   correlate <- function(x, y) {
     ok <- is.finite(x) & is.finite(y)
     n <- sum(ok)
-    r <- lower <- upper <- NA_real_
+    r <- pd <- lower <- upper <- NA_real_
     effective_level <- if (n < 100L) NA_real_ else if (n < 150L)
       min(conf_level, 0.90) else conf_level
     if (n >= 3L && stats::sd(x[ok]) > 0 && stats::sd(y[ok]) > 0) {
       r <- max(-1, min(1, stats::cor(x[ok], y[ok])))
+      if (n >= 4L && abs(r) < 1 - 1e-12) {
+        # Normal(0, 1) prior and approximate Normal(z, 1/(n-3)) likelihood.
+        posterior_sd <- 1 / sqrt(n - 2)
+        posterior_mean <- atanh(r) * (n - 3) / (n - 2)
+        pd <- stats::pnorm(abs(posterior_mean) / posterior_sd)
+      }
       if (!is.na(effective_level) && n > 3L) {
         delta <- stats::qnorm((1 + effective_level) / 2) / sqrt(n - 3)
         lower <- tanh(atanh(r) - delta)
@@ -368,7 +398,7 @@ audit_nf_reverse <- function(dat, metadata = NF3.1_items, item_map = NULL,
       requested_delta <- stats::qnorm((1 + conf_level) / 2) / sqrt(n - 3)
       relaxed_evidence <- abs(atanh(r)) <= requested_delta
     }
-    data.frame(n = n, r = r, lower = lower, upper = upper,
+    data.frame(n = n, r = r, pd = pd, lower = lower, upper = upper,
                confidence_level = effective_level,
                relaxed_evidence = relaxed_evidence, evidence = evidence)
   }
@@ -444,7 +474,7 @@ audit_nf_reverse <- function(dat, metadata = NF3.1_items, item_map = NULL,
     z <- if (length(local)) do.call(rbind, local) else data.frame(
       group = integer(), scale = character(), hypothesis = character(),
       include_98 = logical(), type = character(), left = character(), right = character(),
-      deciding = logical(), n = integer(), r = double(), lower = double(),
+      deciding = logical(), n = integer(), r = double(), pd = double(), lower = double(),
       upper = double(), confidence_level = double(), relaxed_evidence = logical(),
       evidence = character())
     correlations <- append_row(correlations, z)
@@ -597,6 +627,36 @@ audit_nf_reverse <- function(dat, metadata = NF3.1_items, item_map = NULL,
     issue = character(), stringsAsFactors = FALSE
   )
 
+  # Focus review on evidence underlying unresolved decisions or item conflicts.
+  correlation_key <- paste(correlation_table$group, correlation_table$scale)
+  scale_index <- match(correlation_key, scale_key)
+  correlation_class <- classification_table$classification[scale_index]
+  unclear <- assessed[scale_index] &
+    correlation_class %in% c("UNCERTAIN", "INCONSISTENT", "SENSITIVE_TO_NO_PROBLEM_CODES")
+  deciding_problem <- unclear & correlation_table$deciding &
+    (!correlation_table$include_98 | correlation_class == "SENSITIVE_TO_NO_PROBLEM_CODES")
+  chosen_hypothesis <- ifelse(correlation_class == "ANCHOR_DIRECTION_ASSUMED",
+                              "ALREADY_HIGHER_IS_WORSE", correlation_class)
+  item_problem <- chosen_hypothesis %in% hypotheses &
+    correlation_table$hypothesis == chosen_hypothesis &
+    correlation_table$type %in% c("item_pair", "item_rest") &
+    correlation_table$evidence == "negative"
+  selected <- deciding_problem | item_problem
+  problematic_correlations <- correlation_table[selected, , drop = FALSE]
+  problematic_correlations$classification <- correlation_class[selected]
+  problematic_correlations$reason <- vapply(seq_len(nrow(problematic_correlations)), function(i) {
+    row <- problematic_correlations[i, ]
+    if (item_problem[selected][i]) return("Negative item correlation under the selected hypothesis")
+    if (row$n < min_n) return("Too few complete pairs")
+    if (is.na(row$r)) return("Correlation unavailable (no variation)")
+    if (abs(row$r) < min_abs_r) return("Correlation below the minimum magnitude")
+    if (row$evidence == "weak") return("Confidence interval includes zero")
+    if (row$classification == "SENSITIVE_TO_NO_PROBLEM_CODES")
+      return("Evidence for the -98 sensitivity comparison")
+    "Directional evidence in a conflicting scale"
+  }, character(1))
+  rownames(problematic_correlations) <- NULL
+
   if (any(correlation_table$deciding & correlation_table$relaxed_evidence)) {
     warning(paste0("Some deciding correlations have fewer than 150 complete pairs; ",
                    "the relaxed confidence interval rule supplies directional evidence ",
@@ -617,13 +677,15 @@ audit_nf_reverse <- function(dat, metadata = NF3.1_items, item_map = NULL,
                                  " additional issue(s)."))
       warning(paste(
         c("Insufficient or unresolved evidence for a dataset verdict.", shown,
-          "Run audit_nf_reverse(..., verbose = TRUE)$issues for the full explanation."),
+          "Run audit_nf_reverse(..., verbose = TRUE) and inspect $issues and ",
+          "$problematic_correlations for details."),
         collapse = "\n"
       ), call. = FALSE)
     }
     return(status)
   }
-  list(status = status, issues = issues, items = item_table,
+  list(status = status, issues = issues, problematic_correlations = problematic_correlations,
+       items = item_table,
        classifications = classification_table,
        correlations = correlation_table, counts = count_table,
        transformations = do.call(rbind, transformations), groups = groups,
