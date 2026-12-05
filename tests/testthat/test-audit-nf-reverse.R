@@ -6,13 +6,66 @@ audit_fixture <- function() {
     scale_e = c("Mixed", "Mixed", "Worry", "Social Support")),
     dat = data.frame(neg = x, pos = 8 - x, worry = x, support = 8 - x))
 }
-run_audit_fixture <- function(dat = NULL, metadata = NULL, verbose = TRUE, ...) {
+run_audit_fixture <- function(dat = NULL, metadata = NULL, verbose = TRUE,
+                              small_sample = "audit", ...) {
   f <- audit_fixture()
   if (is.null(dat)) dat <- f$dat
   if (is.null(metadata)) metadata <- f$metadata
   audit_nf_reverse(dat, metadata, anchor_scales = "Worry",
-                   positive_scale_anchors = list("Social Support" = "Worry"), verbose = verbose, ...)
+                   positive_scale_anchors = list("Social Support" = "Worry"),
+                   verbose = verbose, small_sample = small_sample, ...)
 }
+
+test_that("undersized groups assume agreement without changing return types", {
+  f <- audit_fixture()
+  dat <- f$dat[1:7, , drop = FALSE]
+  dat$pos[1:2] <- c(-98, -99)
+  expect_message(result <- audit_nf_reverse(
+    dat, f$metadata, anchor_scales = "Worry",
+    positive_scale_anchors = list("Social Support" = "Worry")),
+    "agreement coding is assumed, not tested")
+  expect_identical(result, "not consistent")
+  original <- dat
+  for (verbose in c(FALSE, TRUE)) {
+    expect_message(result <- run_audit_fixture(dat, verbose = verbose,
+                                                small_sample = "assume_agreement"),
+                   "agreement coding is assumed, not tested")
+    if (verbose) {
+      expect_identical(result$status, "not consistent")
+      expect_true(all(result$groups$status == "not consistent"))
+      expect_true(result$settings$agreement_assumed)
+      expect_true(nrow(result$issues) > 0)
+      expect_true(any(result$classifications$classification == "UNCERTAIN"))
+    } else expect_identical(result, "not consistent")
+  }
+  expect_identical(dat, original)
+  repeated <- f$dat[1:40, , drop = FALSE]
+  repeated$id <- rep(1:20, each = 2)
+  expect_message(result <- run_audit_fixture(repeated, patient_id = "id",
+                                              small_sample = "assume_agreement"),
+                 "fewer than min_n = 50")
+  expect_identical(result$status, "not consistent")
+
+  expect_message(below <- run_audit_fixture(f$dat[1:49, ],
+                           small_sample = "assume_agreement"), "assumed, not tested")
+  expect_true(below$settings$agreement_assumed)
+  at_limit <- run_audit_fixture(f$dat[1:50, ], small_sample = "assume_agreement")
+  expect_false(at_limit$settings$agreement_assumed)
+  expect_identical(at_limit$status, "not consistent")
+
+  grouped <- f$dat[rep(seq_len(nrow(f$dat)), length.out = 100), , drop = FALSE]
+  grouped$batch <- rep(c("a", "b"), each = 50)
+  expect_false(is.na(run_audit_fixture(grouped, group_vars = "batch",
+                                      small_sample = "assume_agreement")$status))
+  grouped$batch[50] <- "b"
+  expect_true(is.na(run_audit_fixture(grouped, group_vars = "batch",
+                                     small_sample = "assume_agreement")$status))
+  grouped <- grouped[-c(99, 100), , drop = FALSE]
+  expect_message(result <- run_audit_fixture(grouped, group_vars = "batch",
+                                              small_sample = "assume_agreement"),
+                 "All export groups")
+  expect_identical(result$status, "not consistent")
+})
 
 test_that("NF2 medication items are excluded from the audit", {
   f <- audit_fixture()
@@ -152,7 +205,7 @@ test_that("small complete-pair counts use a relaxed confidence interval", {
   expect_no_warning(explicit <- audit(small, conf_level = 0.90))
   expect_equal(explicit$status, "consistent")
   expect_false(any(explicit$correlations$relaxed_evidence))
-  expect_no_warning(low_n <- audit(small[1:20, ]))
+  expect_no_warning(low_n <- audit(small[1:20, ], small_sample = "audit"))
   expect_equal(low_n$status, NA_character_)
 })
 
@@ -181,7 +234,7 @@ test_that("fewer than 100 complete pairs do not require an interval", {
   expect_no_warning(boundary <- audit(dat))
   expect_true(all(boundary$correlations$confidence_level == 0.90))
   expect_identical(boundary$status, NA_character_)
-  expect_no_warning(too_few <- audit(dat[1:99, ], min_n = 100))
+  expect_no_warning(too_few <- audit(dat[1:99, ], min_n = 100, small_sample = "audit"))
   expect_identical(too_few$status, NA_character_)
   expect_no_warning(too_weak <- audit(dat[1:99, ], min_abs_r = 0.20))
   expect_identical(too_weak$status, NA_character_)
@@ -258,7 +311,8 @@ test_that("completeness counts absent metadata items and item-rest excludes targ
 test_that("single-item scales without anchors have typed empty diagnostics", {
   metadata <- data.frame(item = "x", reverse = "R", scale_e = "Readiness")
   a <- audit_nf_reverse(data.frame(x = 1:7), metadata, anchor_scales = character(),
-                        positive_scale_anchors = list(), verbose = TRUE)
+                        positive_scale_anchors = list(), verbose = TRUE,
+                        small_sample = "audit")
   expect_equal(nrow(a$correlations), 0)
   expect_equal(a$classifications$classification, "UNCERTAIN")
   expect_equal(a$transformations$action, "UNRESOLVED")
@@ -295,7 +349,8 @@ test_that("default bundled metadata is usable without changing data", {
 
 test_that("QOL uses its 0 to 10 response range and is not audited for reversal", {
   qol <- c(NA, 6, 7, 4, 5, 3, 1, 2, 8, 0, 10, 9, -98, -99)
-  a <- expect_no_warning(audit_nf_reverse(data.frame(Q226 = qol), verbose = TRUE))
+  a <- expect_no_warning(audit_nf_reverse(data.frame(Q226 = qol), verbose = TRUE,
+                                          small_sample = "audit"))
   item <- subset(a$items, item == "Q226")
   counts <- subset(a$counts, item == "Q226" & scope == "analysis")
 
@@ -373,7 +428,7 @@ test_that("NA warnings explain the specific audit limitation", {
   f <- audit_fixture()
   expect_warning(
     status <- run_audit_fixture(f$dat[1:7, ], verbose = FALSE),
-    "Too few complete response pairs: maximum n = 7; min_n = 30"
+    "Too few complete response pairs: maximum n = 7; min_n = 50"
   )
   expect_identical(status, NA_character_)
 
@@ -419,7 +474,7 @@ test_that("correlation pd uses the stated posterior and is available for review"
   dat <- data.frame(neg = rep(1:4, 10), pos = rep(c(1, 3, 2, 4), 10))
   audit <- audit_nf_reverse(dat, metadata, anchor_scales = character(),
                             positive_scale_anchors = list(), min_abs_r = 0.9,
-                            verbose = TRUE)
+                            verbose = TRUE, small_sample = "audit")
   z <- subset(audit$problematic_correlations, type == "item_pair")
   expect_equal(nrow(z), 2)
   expected <- pnorm(abs(atanh(z$r)) * (z$n - 3) / sqrt(z$n - 2))
@@ -432,19 +487,23 @@ test_that("correlation pd uses the stated posterior and is available for review"
 
   dat$pos <- rep(c(2, 4, 1, 3), 10)
   zero <- audit_nf_reverse(dat, metadata, anchor_scales = character(),
-                           positive_scale_anchors = list(), verbose = TRUE)
+                           positive_scale_anchors = list(), verbose = TRUE,
+                           small_sample = "audit")
   expect_equal(subset(zero$correlations, type == "item_pair")$pd, rep(0.5, 4))
   dat$pos <- dat$neg
   perfect <- audit_nf_reverse(dat, metadata, anchor_scales = character(),
-                              positive_scale_anchors = list(), verbose = TRUE)
+                              positive_scale_anchors = list(), verbose = TRUE,
+                              small_sample = "audit")
   expect_true(all(is.na(perfect$correlations$pd)))
   dat$pos <- rep(c(1, 3, 2, 4), 10)
   few <- audit_nf_reverse(dat[1:3, ], metadata, anchor_scales = character(),
-                          positive_scale_anchors = list(), verbose = TRUE)
+                          positive_scale_anchors = list(), verbose = TRUE,
+                          small_sample = "audit")
   expect_true(all(is.na(few$correlations$pd)))
   dat$pos <- 4
   constant <- audit_nf_reverse(dat, metadata, anchor_scales = character(),
-                               positive_scale_anchors = list(), verbose = TRUE)
+                               positive_scale_anchors = list(), verbose = TRUE,
+                               small_sample = "audit")
   expect_true(all(is.na(constant$correlations$pd)))
 })
 

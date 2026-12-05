@@ -13,12 +13,13 @@ audit_nf_reverse(
   order_by = NULL,
   anchor_scales = c("Worry", "Sad Affect"),
   positive_scale_anchors = list(`Social Support` = c("Worry", "Sad Affect")),
-  min_n = 30L,
+  min_n = 50L,
   min_abs_r = 0.15,
   conf_level = 0.95,
   min_items = 1L,
   min_fraction = NULL,
-  verbose = FALSE
+  verbose = FALSE,
+  small_sample = c("assume_agreement", "audit")
 )
 }
 \arguments{
@@ -60,7 +61,7 @@ and Sad Affect. Only specified relationships are used: after conversion to
 higher = worse, each is expected to be positive. Use \code{list()} to disable.}
 
 \item{min_n}{Minimum number of complete pairs for a correlation to provide
-directional evidence. An integer of at least 4; default 30.}
+directional evidence. An integer of at least 4; default 50.}
 
 \item{min_abs_r}{Minimum absolute Pearson correlation providing directional
 evidence; default 0.15. Must be greater than 0 and less than 1.}
@@ -82,6 +83,11 @@ both enforced; absent export columns count as missing items.}
 
 \item{verbose}{A single logical value, default \code{FALSE}. Return a detailed
 audit list instead of the single overall verdict when \code{TRUE}.}
+
+\item{small_sample}{What to do when every export group has fewer than
+\code{min_n} independent observations: \code{"assume_agreement"} (default) returns
+the usual verdict or detailed list with a message assuming agreement coding;
+\code{"audit"} retains the usual unresolved verdict and diagnostics.}
 }
 \value{
 With \code{verbose = FALSE}, a character scalar: \code{"consistent"},
@@ -130,7 +136,8 @@ counts, a per-group \code{status}, and possible partial reversal within a group.
 \item{unmapped_columns}{Export columns not mapped to an item or declared
 grouping, patient, or ordering variable. These may include other metadata.}
 \item{settings}{Arguments governing interpretation and analysis, and a flag
-for differing resolved conventions across export groups.}
+for differing resolved conventions across export groups. The
+\code{agreement_assumed} flag identifies the small-sample fallback.}
 }
 }
 \description{
@@ -157,6 +164,11 @@ every exported item. Items outside the assessment are marked \code{"not assessed
 in the verbose output. Unknown export columns are not assessed either.
 The Medication scale is excluded from the audit; its columns are treated
 as unmapped and their values do not affect validation or the verdict.
+If every group is too small to reach \code{min_n}, the default verdict is
+\code{"not consistent"}, reflecting assumed agreement coding rather than a tested
+result. Detailed output retains unresolved classifications and issues. Use
+\code{input_coding = "agreement"} when subsequently scoring those data. If only
+some groups are too small, the usual audit reports them as unresolved.
 
 If any included scale is unresolved, or none can be assessed, the default
 returns \code{NA_character_} with a warning to request verbose details. Established
