@@ -208,6 +208,7 @@
 #'     for differing resolved conventions across export groups. The
 #'     `agreement_assumed` flag identifies the small-sample fallback.}
 #' }
+#' @seealso [audit_nf_scores()] checks existing scores against item responses.
 #' @examples
 #' metadata <- data.frame(
 #'   item = c("problem", "strength", "worry", "support"),

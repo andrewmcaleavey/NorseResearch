@@ -273,3 +273,6 @@ details$problematic_correlations
 #                      colClasses = "character")
 # audit_nf_reverse(dat, metadata, item_map = c(Q140.1 = "Q140"))
 }
+\seealso{
+\code{\link[=audit_nf_scores]{audit_nf_scores()}} checks existing scores against item responses.
+}

@@ -1,3 +1,9 @@
+# NorseResearch 0.3.0
+
+* Add `audit_nf_scores()` to verify stored NF2 and NF3 raw scale scores
+  against item responses without modifying the data. The audit reports which
+  item coding conventions reproduce the scores and identifies mismatched rows.
+
 # NorseResearch 0.2.2
 
 * Relax the reverse-scoring audit's confidence interval to at most 90% for

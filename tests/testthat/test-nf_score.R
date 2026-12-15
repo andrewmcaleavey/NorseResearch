@@ -1,6 +1,6 @@
 test_that("nf_score() returns data frame", {
   expect_warning(
-    out <- nf_score(HF_research_data_2021),
+    out <- nf_score(synthetic_data),
     "deprecated",
     ignore.case = TRUE
   )
